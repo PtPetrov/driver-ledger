@@ -19,6 +19,7 @@ const driverSchema = z.object({
 });
 
 const tripSchema = z.object({
+  vehicle: z.string().trim().max(40).optional(),
   id: z.string().min(1).max(100),
   number: z.string().min(1).max(30),
   departureDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),

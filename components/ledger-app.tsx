@@ -78,7 +78,7 @@ type RateUnit = "m3" | "day" | "hour" | "linear_m";
 type Driver = { id: string; name: string; rate: number; level: DriverLevel; color: string };
 type Direction = "outbound" | "return";
 type ReportPeriod = "past" | "future";
-type BusinessTrip = { id: string; number: string; departureDate: string; totalKilometers: number; restDays: number; pricing?: TripPricing };
+type BusinessTrip = { id: string; vehicle?: string; number: string; departureDate: string; totalKilometers: number; restDays: number; pricing?: TripPricing };
 type Entry = {
   pricing?: EntryPricing;
   id: string;
@@ -266,7 +266,7 @@ function normalizeLedger(document: LedgerDocument): LedgerDocument {
   return {
     ...document, version: 11, settings, rates,
     entries: document.entries.map(entry => ({ ...entry, helperCount: entry.helperCount ?? 0, distanceMeters: entry.distanceMeters ?? 0, pricing: entry.pricing ?? captureEntryPricing(entry.rateItemId, document.drivers, rates, { ...settings, vehicleClass: entry.vehicleClass || "up-to-8-8" }) })),
-    trips: document.trips.map(trip => ({ ...trip, pricing: trip.pricing ?? captureTripPricing(document.drivers, rates, settings) })),
+    trips: document.trips.map(trip => ({ ...trip, vehicle: trip.vehicle ?? settings.vehicle, pricing: trip.pricing ?? captureTripPricing(document.drivers, rates, settings) })),
   };
 }
 
@@ -345,10 +345,12 @@ export default function LedgerApp({ userEmail }: { userEmail: string }) {
     setActiveTab("trips");
   };
   const openNewTrip = () => {
-    setEditingTrip({ id: "", number: "", departureDate: "", totalKilometers: 0, restDays: 0 });
+    setEditingTrip({ id: "", vehicle: settings.vehicle, number: "", departureDate: "", totalKilometers: 0, restDays: 0 });
     setTripError("");
     setFormPage("trip");
   };
+  // Older restored form drafts may predate the trip registration field.
+  const tripVehicleInput = editingTrip.vehicle ?? trips.find(trip => trip.id === editingTrip.id)?.vehicle ?? settings.vehicle;
   const saveTrip = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     const departureDate = event.currentTarget.querySelector<HTMLInputElement>("#trip-date")?.value || editingTrip.departureDate;
@@ -365,7 +367,7 @@ export default function LedgerApp({ userEmail }: { userEmail: string }) {
       setTripError("Датата на тръгване не може да е след вече въведен клиент.");
       return;
     }
-    const saved = { ...editingTrip, pricing: editingTrip.pricing ?? captureTripPricing(drivers, rates, settings), departureDate, id: editingTrip.id || `trip-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, number: String(serial) };
+    const saved = { ...editingTrip, vehicle: tripVehicleInput.trim(), pricing: editingTrip.pricing ?? captureTripPricing(drivers, rates, settings), departureDate, id: editingTrip.id || `trip-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, number: String(serial) };
     setTrips((current) => editingTrip.id ? current.map((trip) => trip.id === saved.id ? saved : trip) : [...current, saved]);
     setFormPage(null);
     openTrip(saved.id);
@@ -631,6 +633,15 @@ export default function LedgerApp({ userEmail }: { userEmail: string }) {
         <form onSubmit={saveTrip} className="entry-form">
           <div className="field"><Label htmlFor="trip-number">Пореден номер</Label><Input id="trip-number" type="number" inputMode="numeric" min="1" step="1" required value={editingTrip.number} onChange={(event) => { setEditingTrip((current) => ({ ...current, number: event.target.value })); setTripError(""); }} aria-invalid={Boolean(tripError)} aria-describedby={tripError ? "trip-error" : "trip-number-help"} /><p id="trip-number-help" className="field-help">Уникален номер на командировката.</p></div>
           <div className="form-grid two"><div className="field"><Label htmlFor="trip-date">Дата на тръгване</Label><Input id="trip-date" type="date" required value={editingTrip.departureDate} onChange={(event) => { setEditingTrip((current) => ({ ...current, departureDate: event.target.value })); setTripError(""); }} /></div><div className="field"><Label htmlFor="trip-km">Общо километри</Label><Input id="trip-km" type="number" inputMode="decimal" min="0" step="0.1" value={editingTrip.totalKilometers || ""} onChange={(event) => { setEditingTrip((current) => ({ ...current, totalKilometers: Number(event.target.value) || 0 })); setTripError(""); }} /><p className="field-help">Незадължително поле. Може да добавите пробега по-късно.</p></div></div>
+          <div className="field">
+            <Label htmlFor="trip-vehicle">Регистрационен номер на камиона</Label>
+            <Input id="trip-vehicle" maxLength={40} autoCapitalize="characters" value={tripVehicleInput}
+              onChange={(event) => {
+                const vehicle = event.target.value.toUpperCase();
+                setEditingTrip(current => ({ ...current, vehicle }));
+              }} aria-describedby="trip-vehicle-help" />
+            <p id="trip-vehicle-help" className="field-help">Промяната важи само за тази командировка.</p>
+          </div>
           {tripError && <p className="form-error" id="trip-error" role="alert">{tripError}</p>}
           <div className="form-page-actions"><Button type="button" variant="outline" onClick={() => setFormPage(null)}>Отказ</Button><Button type="submit">{editingTrip.id ? "Запази промените" : "Създай командировка"}</Button></div>
         </form>
@@ -668,12 +679,17 @@ export default function LedgerApp({ userEmail }: { userEmail: string }) {
     </section>
   ) : null;
 
+  const headerVehicle = formPage === "trip" ? tripVehicleInput
+    : formPage === "entry" ? editingEntryTrip?.vehicle
+    : formPage === "rest" || activeTab === "trips" ? selectedTrip?.vehicle
+    : activeTab === "overview" ? reportTrip?.vehicle : undefined;
+
   return (
     <main className="app-shell">
       <header className="app-header">
         <div className="brand-lockup">
           <div className="brand-mark" aria-hidden="true"><Truck /></div>
-          <div><p className="brand-name">Driver Ledger</p><p className="brand-context">{settings.vehicle}</p></div>
+          <div><p className="brand-name">Driver Ledger</p><p className="brand-context">{headerVehicle ?? settings.vehicle}</p></div>
         </div>
         <div className="header-period"><BriefcaseBusiness /><span>{trips.length} командировки · {clientCount(entries.length)}</span></div>
         <Button className="primary-action" disabled={!hydrated} aria-label={activeTab === "trips" && selectedTrip ? "Нов клиент" : "Нова командировка"} onClick={activeTab === "trips" && selectedTrip ? openNewEntry : openNewTrip}><Plus /> <span>{activeTab === "trips" && selectedTrip ? "Нов клиент" : "Нова командировка"}</span></Button>
@@ -719,7 +735,7 @@ export default function LedgerApp({ userEmail }: { userEmail: string }) {
 
               {(["future", "past"] as ReportPeriod[]).map((period) => {
                 const rows = period === "future" ? driverFuture : driverPast;
-                return <Card className="panel driver-history-panel" key={period}><CardContent className="panel-content"><div className="panel-heading"><div><p className="eyebrow">{period === "future" ? "Предстоящи" : "История"}</p><h2>{period === "future" ? "Бъдещи командировки" : "Минали командировки"}</h2></div><Badge variant="outline">{rows.length}</Badge></div>{rows.length ? <div className="driver-trip-list">{rows.map(({ trip, earnings }) => <button className="driver-trip-row" key={trip.id} onClick={() => openTrip(trip.id)}><span className="driver-trip-main"><b>Командировка ZK {trip.number}</b><small>{fullDate(trip.departureDate)} · {number(trip.totalKilometers)} км</small></span><span><small>Километри</small><b>{money(earnings.kilometers, settings.currency)}</b></span><span><small>Услуги</small><b>{money(earnings.services, settings.currency)}</b></span><span><small>Почивка (дял)</small><b>{money(earnings.rest, settings.currency)}</b></span><span className="driver-trip-total"><small>Общо</small><b>{money(earnings.total, settings.currency)}</b></span><ChevronRight /></button>)}</div> : <div className="driver-history-empty"><CalendarDays /><span>{period === "future" ? "Няма планирани бъдещи командировки." : "Няма завършени командировки."}</span></div>}</CardContent></Card>;
+                return <Card className="panel driver-history-panel" key={period}><CardContent className="panel-content"><div className="panel-heading"><div><p className="eyebrow">{period === "future" ? "Предстоящи" : "История"}</p><h2>{period === "future" ? "Бъдещи командировки" : "Минали командировки"}</h2></div><Badge variant="outline">{rows.length}</Badge></div>{rows.length ? <div className="driver-trip-list">{rows.map(({ trip, earnings }) => <button className="driver-trip-row" key={trip.id} onClick={() => openTrip(trip.id)}><span className="driver-trip-main"><b>Командировка ZK {trip.number}</b><small>{fullDate(trip.departureDate)} · {number(trip.totalKilometers)} км{trip.vehicle && " · " + trip.vehicle}</small></span><span><small>Километри</small><b>{money(earnings.kilometers, settings.currency)}</b></span><span><small>Услуги</small><b>{money(earnings.services, settings.currency)}</b></span><span><small>Почивка (дял)</small><b>{money(earnings.rest, settings.currency)}</b></span><span className="driver-trip-total"><small>Общо</small><b>{money(earnings.total, settings.currency)}</b></span><ChevronRight /></button>)}</div> : <div className="driver-history-empty"><CalendarDays /><span>{period === "future" ? "Няма планирани бъдещи командировки." : "Няма завършени командировки."}</span></div>}</CardContent></Card>;
               })}
             </> : <>
               <section className="overview-heading">
@@ -755,6 +771,7 @@ export default function LedgerApp({ userEmail }: { userEmail: string }) {
                   return <button className="trip-card" key={trip.id} onClick={() => openTrip(trip.id)}>
                     <span className="trip-card-top"><span className="trip-icon"><BriefcaseBusiness /></span><Badge variant="secondary">{records.length ? clientCount(records.length) : "Без клиенти"}</Badge></span>
                     <strong className="trip-card-title">Командировка ZK {trip.number}</strong>
+                    {trip.vehicle && <span className="trip-departure"><Truck /> {trip.vehicle}</span>}
                     <span className="trip-departure"><CalendarDays /> Тръгване: {fullDate(trip.departureDate)}{trip.restDays ? ` · ${number(trip.restDays, 0)} × 24 ч. почивка` : ""}</span>
                     <span className="trip-card-metrics"><span><small>Изминати километри</small><b>{number(km)} км</b></span><span><small>За изплащане</small><b>{money(total, settings.currency)}</b></span></span>
                     <span className="trip-card-link">{records.length ? "Отвори командировката" : "Добави първия клиент"}<ChevronRight /></span>
@@ -769,7 +786,7 @@ export default function LedgerApp({ userEmail }: { userEmail: string }) {
             </> : <>
             <Button variant="ghost" className="trip-back" onClick={() => openTrip(null)}><ArrowLeft /> Всички командировки</Button>
             <section className="page-heading">
-              <div><p className="eyebrow">{clientCount(scopedEntries.length)}</p><h1>{selectedTrip ? `Командировка ZK ${selectedTrip.number}` : "Без командировка"}</h1><p>{selectedTrip ? `${fullDate(selectedTrip.departureDate)} · ${number(selectedTrip.totalKilometers)} км · ${settings.vehicle}` : "Отворете клиент, за да го свържете с командировка."}</p></div>
+              <div><p className="eyebrow">{clientCount(scopedEntries.length)}</p><h1>{selectedTrip ? `Командировка ZK ${selectedTrip.number}` : "Без командировка"}</h1><p>{selectedTrip ? `${fullDate(selectedTrip.departureDate)} · ${number(selectedTrip.totalKilometers)} км${selectedTrip.vehicle ? " · " + selectedTrip.vehicle : ""}` : "Отворете клиент, за да го свържете с командировка."}</p></div>
               <div className="heading-actions">{selectedTrip && <><Button variant="outline" aria-label="Редактирай командировката" onClick={() => { setEditingTrip({ ...selectedTrip }); setTripError(""); setFormPage("trip"); }}><Pencil /><span>Редактирай</span></Button><Button variant="outline" onClick={openRestPage}><CalendarDays /> {selectedTrip.restDays ? "Редактирай почивка" : "Добави почивка"}</Button><AlertDialog><AlertDialogTrigger asChild><Button variant="outline" className="destructive-outline"><Trash2 /> Изтрий</Button></AlertDialogTrigger><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Изтриване на командировка ZK {selectedTrip.number}?</AlertDialogTitle><AlertDialogDescription>{scopedEntries.length ? `Командировката и свързаните с нея ${clientCount(scopedEntries.length)} ще бъдат изтрити.` : "Командировката ще бъде изтрита."} Това действие не може да бъде отменено.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Отказ</AlertDialogCancel><AlertDialogAction variant="destructive" onClick={() => deleteTrip(selectedTrip)}>Изтрий командировката</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog><Button onClick={openNewEntry}><Plus /> Нов клиент</Button></>}</div>
             </section>
             {selectedTrip && <div className="trip-summary">
@@ -877,8 +894,8 @@ export default function LedgerApp({ userEmail }: { userEmail: string }) {
                 <div className="settings-section"><div className="settings-icon"><WalletCards /></div><div className="settings-fields"><h2>Валута</h2><p>Използва се за всички суми и изчисления в приложението.</p><Select value={settings.currency} onValueChange={(value) => setSettings((current) => ({ ...current, currency: value }))}><SelectTrigger aria-label="Валута" className="currency-select"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="EUR">EUR - Евро</SelectItem><SelectItem value="BGN">BGN - Български лев</SelectItem></SelectContent></Select></div></div>
               </CardContent></Card>}
               {settingsPage === "vehicle" && <Card className="panel settings-card"><CardContent className="panel-content settings-content">
-                <div className="settings-section"><div className="settings-icon"><Truck /></div><div className="settings-fields"><h2>Данни за превозното средство</h2><p>Запазените командировки запазват своите ставки.</p><div className="settings-grid">
-                  <div className="field"><Label htmlFor="vehicle">Регистрационен номер</Label><Input id="vehicle" value={settings.vehicle} onChange={(event) => setSettings((current) => ({ ...current, vehicle: event.target.value.toUpperCase() }))} /></div>
+                <div className="settings-section"><div className="settings-icon"><Truck /></div><div className="settings-fields"><h2>Данни за превозното средство</h2><p>Регистрационният номер и категорията се използват за нови командировки. Вече записаните номера и ставки не се променят.</p><div className="settings-grid">
+                  <div className="field"><Label htmlFor="vehicle">Регистрационен номер</Label><Input id="vehicle" maxLength={40} value={settings.vehicle} onChange={(event) => setSettings((current) => ({ ...current, vehicle: event.target.value.toUpperCase() }))} /></div>
                   <div className="field"><Label htmlFor="vehicle-class">Категория камион</Label><Select value={settings.vehicleClass} onValueChange={(value: VehicleClass) => setSettings((current) => ({ ...current, vehicleClass: value }))}><SelectTrigger id="vehicle-class" className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="up-to-8-8">До 8,8 тона</SelectItem><SelectItem value="up-to-11-99">До 11,99 тона</SelectItem></SelectContent></Select></div>
                 </div></div></div>
               </CardContent></Card>}

@@ -114,7 +114,7 @@ button, input { font: inherit; }
 .trip-card-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .trip-icon { display: grid; place-items: center; width: 46px; height: 46px; color: #176a4e; background: #e7f8ef; border-radius: 14px; }
 .trip-card-title { font-size: 1.35rem; line-height: 1.3; overflow-wrap: anywhere; }
-.trip-departure { display: flex; align-items: center; gap: 8px; color: #61766b; font-size: .875rem; }
+.trip-departure { overflow-wrap: anywhere; display: flex; align-items: center; gap: 8px; color: #61766b; font-size: .875rem; }
 .trip-departure svg { width: 17px; flex-shrink: 0; }
 .trip-card-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 18px 0; border-top: 1px solid #e6ede8; border-bottom: 1px solid #e6ede8; }
 .trip-card-metrics > span { display: grid; gap: 6px; min-width: 0; }
@@ -201,7 +201,7 @@ button, input { font: inherit; }
 
 .brand-mark svg { width: 22px; height: 22px; stroke-width: 2.2; }
 .brand-name { margin: 0; font-weight: 780; font-size: 1rem; letter-spacing: -0.02em; }
-.brand-context { margin: 2px 0 0; color: #a8beb5; font-size: 0.75rem; font-weight: 650; letter-spacing: 0.09em; }
+.brand-context { overflow-wrap: anywhere; margin: 2px 0 0; color: #a8beb5; font-size: 0.75rem; font-weight: 650; letter-spacing: 0.09em; }
 
 .header-period {
   display: flex;
